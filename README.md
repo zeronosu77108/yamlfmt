@@ -198,6 +198,13 @@ Run the tests and Standard Ruby checks together:
 $ bundle exec rake
 ```
 
+The property tests use a reproducible seed and 100 cases per test by default.
+To run a longer fuzz pass or replay a seed:
+
+```console
+$ YAMLFMT_FUZZ_CASES=10000 YAMLFMT_FUZZ_SEED=20260927 bundle exec ruby -Itest test/property_test.rb
+```
+
 Build the gem with `bundle exec rake build` or install it locally with
 `bundle exec rake install`.
 
