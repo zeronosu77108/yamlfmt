@@ -5,21 +5,29 @@ module Yamlfmt
     class FinalNewline < LineBased
       rule_id "final-newline"
       priority 300
+      check_block_scalars
 
       def check_line(context)
         return unless context.last?
 
-        last_content_line = context.lines.reverse_each.find { |line| line.content.match?(/[^ \t]/) }
-        return remove_whitespace_only_source(context.document) unless last_content_line
+        document = context.document
+        last_content_line = context.lines.reverse_each.find { |line| content_line?(line, document) }
+        return remove_whitespace_only_source(document) unless last_content_line
 
         if last_content_line.ending.empty?
-          add_final_newline(context.document)
+          return if document.unterminated_block_scalar?
+
+          add_final_newline(document)
         else
-          remove_extra_lines(context.document, last_content_line)
+          remove_extra_lines(document, last_content_line)
         end
       end
 
       private
+
+      def content_line?(line, document)
+        line.content.match?(/[^ \t]/) || document.inside_block_scalar?(line.number)
+      end
 
       def remove_whitespace_only_source(document)
         range = SourceRange.new(start_offset: 0, end_offset: document.source.bytesize)

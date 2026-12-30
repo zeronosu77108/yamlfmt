@@ -19,12 +19,28 @@ module Yamlfmt
         def last?
           index == lines.length - 1
         end
+
+        def inside_block_scalar?
+          document.inside_block_scalar?(line.number)
+        end
+      end
+
+      class << self
+        def check_block_scalars(value = true)
+          @check_block_scalars = value ? true : false
+        end
+
+        def check_block_scalars?
+          @check_block_scalars || false
+        end
       end
 
       def call(document)
-        return [] if document.block_scalar?
+        include_block_scalars = self.class.check_block_scalars?
 
         each_context(document).flat_map do |context|
+          next [] if !include_block_scalars && context.inside_block_scalar?
+
           Array(check_line(context))
         end
       end

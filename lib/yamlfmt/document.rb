@@ -6,9 +6,9 @@ require "psych/pure"
 module Yamlfmt
   class Document
     Line = Data.define(:text, :content, :ending, :number, :start_offset)
+    BlockScalar = Data.define(:header_line, :body_range, :chomping, :unterminated)
 
     STANDARD_TAG_PREFIX = "tag:yaml.org,2002:"
-    BLOCK_SCALAR_STYLES = [Psych::Nodes::Scalar::LITERAL, Psych::Nodes::Scalar::FOLDED].freeze
 
     attr_reader :source, :path, :ast, :lines
 
@@ -17,11 +17,12 @@ module Yamlfmt
       @path = path.to_s
       validate_encoding!
       @lines = build_lines.freeze
-      @standard_stream = parse_standard
-      validate_supported!
-      @standard_document = @standard_stream.children.first
+      fallback = PsychFallback.new(@source, path: @path, lines: @lines)
       @ast = parse_pure
-      @node_ranges = build_node_ranges.freeze
+      validate_supported!
+      @node_ranges = fallback.node_ranges(each_node).freeze
+      @block_scalars = build_block_scalars(fallback.block_spans).freeze
+      @block_scalar_lines = build_block_scalar_lines.freeze
     end
 
     def each_line(&block)
@@ -53,13 +54,19 @@ module Yamlfmt
     end
 
     def block_scalar?
-      standard_nodes.any? do |node|
-        node.is_a?(Psych::Nodes::Scalar) && BLOCK_SCALAR_STYLES.include?(node.style)
-      end
+      !@block_scalars.empty?
+    end
+
+    def inside_block_scalar?(line_number)
+      @block_scalar_lines.key?(line_number)
+    end
+
+    def unterminated_block_scalar?
+      @block_scalars.any?(&:unterminated)
     end
 
     def empty_yaml?
-      @standard_document.nil?
+      @ast.nil?
     end
 
     def comment_values
@@ -109,16 +116,9 @@ module Yamlfmt
       raise UnsupportedFileError, "only valid UTF-8 input is supported"
     end
 
-    def parse_standard
-      Psych.parse_stream(source, filename: path)
-    rescue Psych::SyntaxError => error
-      raise ParseError, error.message
-    end
-
     def parse_pure
-      return nil if empty_yaml?
-
-      Psych::Pure.parse(source, filename: path, comments: true)
+      parsed = Psych::Pure.parse(source, filename: path, comments: true)
+      parsed || nil
     rescue Psych::SyntaxError => error
       raise ParseError, error.message
     rescue Psych::Pure::InternalException, NoMethodError => error
@@ -126,11 +126,7 @@ module Yamlfmt
     end
 
     def validate_supported!
-      if @standard_stream.children.length > 1
-        raise UnsupportedFileError, "multiple YAML documents are not supported"
-      end
-
-      standard_nodes.each do |node|
+      each_node do |node|
         if custom_tag?(node)
           raise UnsupportedFileError, "custom YAML tags are not supported"
         end
@@ -148,50 +144,89 @@ module Yamlfmt
       tag && tag != "!" && !tag.start_with?(STANDARD_TAG_PREFIX)
     end
 
-    def standard_nodes
-      return [] unless @standard_stream
-
-      @standard_nodes ||= walk(@standard_stream).freeze
+    def build_block_scalars(block_spans)
+      block_spans.map { |span| build_block_scalar(span) }
     end
 
-    def walk(node, result = [])
-      result << node
-      node.children&.each { |child| walk(child, result) }
-      result
-    end
+    def build_block_scalar(span)
+      header_line, = line_and_column(span.indicator_offset)
+      chomping, explicit_indent = parse_block_header_indicators(span.indicator_offset + 1)
+      body_start = header_line + 1
+      span_end = span.span_end_line
 
-    def build_node_ranges
-      return {} unless ast
-
-      pure_scalars = each_node.select { |node| node.is_a?(Psych::Nodes::Scalar) }
-      psych_scalars = standard_nodes.select { |node| node.is_a?(Psych::Nodes::Scalar) }
-      return {} unless pure_scalars.length == psych_scalars.length
-
-      pure_scalars.zip(psych_scalars).each_with_object({}) do |(pure_node, psych_node), ranges|
-        next unless pure_node.value == psych_node.value && pure_node.style == psych_node.style
-
-        range = range_from_location(psych_node)
-        next unless range
-        next unless source.byteslice(range.start_offset, range.length) == pure_node.source
-
-        ranges[pure_node.object_id] = range
+      if body_start > span_end
+        return BlockScalar.new(
+          header_line:,
+          body_range: body_start...body_start,
+          chomping:,
+          unterminated: false
+        )
       end
+
+      last_body = trim_chomped_trailing_lines(body_start, span_end, chomping:, explicit_indent:)
+      body_range = body_start..last_body
+      unterminated = !body_range.size.zero? &&
+        last_body == lines.length &&
+        lines[last_body - 1].ending.empty? &&
+        chomping != :strip
+
+      BlockScalar.new(header_line:, body_range:, chomping:, unterminated:)
     end
 
-    def range_from_location(node)
-      start_offset = byte_offset(node.start_line, node.start_column)
-      end_offset = byte_offset(node.end_line, node.end_column)
-      SourceRange.new(start_offset:, end_offset:)
-    rescue ArgumentError, IndexError
-      nil
+    def parse_block_header_indicators(offset)
+      indicators = +""
+      cursor = offset
+      while (byte = source.getbyte(cursor)) && block_header_indicator_byte?(byte)
+        indicators << byte.chr
+        cursor += 1
+      end
+
+      chomping = if indicators.include?("+")
+        :keep
+      elsif indicators.include?("-")
+        :strip
+      else
+        :clip
+      end
+
+      [chomping, indicators.match?(/[1-9]/)]
     end
 
-    def byte_offset(line_index, character_column)
-      line = lines.fetch(line_index)
-      prefix = line.text[0, character_column]
-      raise ArgumentError, "column is outside the line" unless prefix
+    def block_header_indicator_byte?(byte)
+      byte.between?(49, 57) || byte == 43 || byte == 45
+    end
 
-      line.start_offset + prefix.bytesize
+    def trim_chomped_trailing_lines(body_start, span_end, chomping:, explicit_indent:)
+      return span_end if chomping == :keep
+
+      max_chomped_spaces = chomped_space_limit(body_start, span_end, explicit_indent:)
+      last_body = span_end
+      while last_body >= body_start
+        content = lines[last_body - 1].content
+        break unless chomped_blank_content?(content, max_chomped_spaces)
+
+        last_body -= 1
+      end
+      last_body
+    end
+
+    def chomped_space_limit(body_start, span_end, explicit_indent:)
+      return 0 if explicit_indent
+
+      first_content = (body_start..span_end).lazy.map { |number| lines[number - 1].content }.find do |content|
+        content.match?(/[^ ]/)
+      end
+      first_content ? first_content[/\A */].bytesize : 0
+    end
+
+    def chomped_blank_content?(content, max_chomped_spaces)
+      content.empty? || (content.bytesize <= max_chomped_spaces && content.match?(/\A *\z/))
+    end
+
+    def build_block_scalar_lines
+      @block_scalars.each_with_object({}) do |block_scalar, map|
+        block_scalar.body_range.each { |line_number| map[line_number] = true }
+      end
     end
 
     def build_lines

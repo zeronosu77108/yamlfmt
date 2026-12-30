@@ -97,17 +97,26 @@ class PropertyTest < Minitest::Test
     pairs = mapping.map { |key, value| "#{quote(key, random)}: #{quote(value, random)}" }
     lines << "  mapping: {#{pairs.join(", ")}}"
 
-    if random.rand(4).zero?
-      expected_root["body"] = "first  \nsecond"
-      lines << "  body: |-"
-      lines << "    first  "
-      lines << "    second"
+    if random.rand(2).zero?
+      append_random_block_scalar(lines, expected_root, random, ending)
     end
 
     lines << "" if random.rand(3).zero?
+    lines << "" if random.rand(4).zero?
     source = lines.join(ending)
     source += ending unless random.rand(4).zero?
-    [source, {"root" => expected_root}, comments, ending]
+    expected = Psych.safe_load_stream(source, aliases: true).first
+    [source, expected, comments, ending]
+  end
+
+  def append_random_block_scalar(lines, expected_root, random, _ending)
+    header = ["|", "|-", "|+", ">", ">-", ">+"].sample(random:)
+    lines << "  body: #{header}#{trailing_space(random)}"
+    lines << "    first 日本語#{trailing_space(random)}"
+    random.rand(0..2).times { lines << "" }
+    lines << "    second" if random.rand(2).zero?
+    random.rand(0..2).times { lines << (random.rand(2).zero? ? "" : "  ") }
+    expected_root["body"] = nil
   end
 
   def random_value(random)

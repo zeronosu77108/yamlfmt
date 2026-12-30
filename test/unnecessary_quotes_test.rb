@@ -80,10 +80,10 @@ class UnnecessaryQuotesTest < Minitest::Test
     assert_equal ["trailing-whitespace"], result.findings.map(&:rule_id)
   end
 
-  def test_runs_outside_a_block_scalar_while_line_rules_are_skipped
-    source = "name: \"value\"  \nbody: |\n  text  \n"
+  def test_runs_alongside_block_scalars
+    source = "name: \"value\"  \nbody: |\n  \"quoted\"  \n"
 
-    assert_equal "name: value  \nbody: |\n  text  \n", process(source)
+    assert_equal "name: value  \nbody: |\n  \"quoted\"  \n", process(source)
   end
 
   def test_is_idempotent

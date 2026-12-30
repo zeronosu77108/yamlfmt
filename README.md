@@ -171,9 +171,8 @@ Before a changed file is written, yamlfmt checks that:
 
 The file is not written if validation fails.
 
-yamlfmt skips line-based rules for an entire file when it contains a block
-scalar (`|` or `>`). `unnecessary-quotes` still runs. This restriction avoids a
-known psych-pure location bug; yamlfmt prints a warning when it applies.
+Content lines inside block scalars (`|` and `>`) are preserved untouched by
+line-based rules.
 
 The following inputs are currently unsupported and cause exit status 1 without
 modifying that file:
