@@ -173,14 +173,15 @@ class CLITest < Minitest::Test
     assert_equal "---\none: 1\n---\ntwo: 2\n", File.read(path)
   end
 
-  def test_warns_when_line_rules_are_skipped_for_block_scalars
-    write("example.yml", "name: \"value\"  \nbody: |\n  text  \n")
+  def test_formats_files_with_block_scalars_without_warnings
+    path = write("example.yml", "name: \"value\"  \nbody: |\n  text  \n\n")
 
     status, stdout, stderr = run_cli(["--fix"])
 
     assert_equal 0, status
-    assert_includes stderr, "line-based rules were skipped"
-    assert stdout.end_with?("1 file inspected, 1 issue found, 1 corrected in 1 file\n"), stdout
+    assert_empty stderr
+    assert_equal "name: value\nbody: |\n  text  \n", File.read(path)
+    assert stdout.end_with?("1 file inspected, 3 issues found, 3 corrected in 1 file\n"), stdout
   end
 
   def test_help_and_version_succeed

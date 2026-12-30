@@ -74,4 +74,43 @@ class RuleContextTest < Minitest::Test
       {value: "value", flow: true, flow_mapping_key: false, parent: Psych::Nodes::Mapping}
     ], rule.seen
   end
+
+  def test_line_based_skips_block_scalar_body_lines_by_default_unless_opted_in
+    default_rule = Class.new(Yamlfmt::Rule::LineBased) do
+      attr_reader :visited
+
+      def initialize(...)
+        super
+        @visited = []
+      end
+
+      def check_line(context)
+        @visited << context.line.number
+        nil
+      end
+    end.new
+
+    opt_in_rule = Class.new(Yamlfmt::Rule::LineBased) do
+      check_block_scalars
+
+      attr_reader :visited
+
+      def initialize(...)
+        super
+        @visited = []
+      end
+
+      def check_line(context)
+        @visited << [context.line.number, context.inside_block_scalar?]
+        nil
+      end
+    end.new
+
+    document = Yamlfmt::Document.new("first: 1\nbody: |\n  inside\nlast: 2\n")
+    default_rule.call(document)
+    opt_in_rule.call(document)
+
+    assert_equal [1, 2, 4], default_rule.visited
+    assert_equal [[1, false], [2, false], [3, true], [4, false]], opt_in_rule.visited
+  end
 end

@@ -38,6 +38,40 @@ class DocumentTest < Minitest::Test
     assert document.block_scalar?
   end
 
+  def test_identifies_lines_inside_literal_and_folded_block_scalars_with_multibyte_text
+    source = <<~YAML
+      # 先頭コメント 🎉
+      タイトル: 値
+      説明: |
+        1行目  
+
+        2行目
+      要約: >
+        折りたたみ
+      最後: 1
+    YAML
+    document = Yamlfmt::Document.new(source)
+    inside_lines = (1..document.lines.length).select { |lineno| document.inside_block_scalar?(lineno) }
+
+    assert_equal [4, 5, 6, 8], inside_lines
+  end
+
+  def test_excludes_chomped_trailing_blank_lines_for_clip_and_strip_but_keeps_them_for_keep
+    source = "clip: |\n  a\n\nstrip: |-\n  b\n  \nkeep: |+\n  c\n\n\nnext: 1\n"
+    document = Yamlfmt::Document.new(source)
+    inside_lines = (1..document.lines.length).select { |lineno| document.inside_block_scalar?(lineno) }
+
+    assert_equal [2, 5, 8, 9, 10], inside_lines
+  end
+
+  def test_marks_more_indented_space_only_lines_and_tagged_block_scalars_as_inside
+    source = "a: |\n  text\n    \n\nb: !!str\n  # tag comment\n  |2+\n  kept\n\nc: 1\n"
+    document = Yamlfmt::Document.new(source)
+    inside_lines = (1..document.lines.length).select { |lineno| document.inside_block_scalar?(lineno) }
+
+    assert_equal [2, 3, 8, 9], inside_lines
+  end
+
   def test_rejects_multiple_documents
     error = assert_raises(Yamlfmt::UnsupportedFileError) do
       Yamlfmt::Document.new("---\none: 1\n---\ntwo: 2\n")

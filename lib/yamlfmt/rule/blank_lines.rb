@@ -15,15 +15,16 @@ module Yamlfmt
       end
 
       def check_line(context)
-        ranges = context.document.scalar_ranges
+        document = context.document
+        ranges = document.scalar_ranges
         line = context.line
-        return unless blank?(line) && !inside_scalar?(line, ranges)
+        return unless compressible_blank?(line, document, ranges)
 
         following = context.next_line
         return if following.nil?
-        return if blank?(following) && !inside_scalar?(following, ranges)
+        return if compressible_blank?(following, document, ranges)
 
-        finding_for_run(context.lines, run_start(context, ranges), context.index + 1)
+        finding_for_run(context.lines, run_start(context, document, ranges), context.index + 1)
       end
 
       private
@@ -32,17 +33,21 @@ module Yamlfmt
         line.content.match?(/\A[ \t]*\z/)
       end
 
+      def compressible_blank?(line, document, ranges)
+        blank?(line) && !document.inside_block_scalar?(line.number) && !inside_scalar?(line, ranges)
+      end
+
       def inside_scalar?(line, ranges)
         ranges.any? do |range|
           range.start_offset < line.start_offset && line.start_offset < range.end_offset
         end
       end
 
-      def run_start(context, ranges)
+      def run_start(context, document, ranges)
         start = context.index
         while start.positive?
           previous = context.lines[start - 1]
-          break unless blank?(previous) && !inside_scalar?(previous, ranges)
+          break unless compressible_blank?(previous, document, ranges)
 
           start -= 1
         end

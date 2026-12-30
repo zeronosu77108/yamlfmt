@@ -14,11 +14,14 @@ class ProcessorTest < Minitest::Test
     refute second_result.changed?
   end
 
-  def test_warns_when_line_rules_are_skipped
-    source = "name: \"value\"  \nbody: |\n  text  \n"
+  def test_runs_line_and_ast_rules_on_block_scalar_files_without_warnings
+    source = "name: \"value\"  \n\n\nbody: |  \n  text  \n\n\n  more  \n\n\nfooter: 'ok'"
     result = Yamlfmt::Processor.new.call(source, path: "example.yml")
 
-    assert_equal "name: value  \nbody: |\n  text  \n", result.formatted_source
-    assert_equal ["line-based rules were skipped because the file contains a block scalar"], result.warnings
+    assert_equal "name: value\n\nbody: |\n  text  \n\n\n  more  \n\nfooter: ok\n", result.formatted_source
+    assert_empty result.warnings
+
+    second_result = Yamlfmt::Processor.new.call(result.formatted_source, path: "example.yml")
+    refute second_result.changed?
   end
 end

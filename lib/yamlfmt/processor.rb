@@ -18,22 +18,14 @@ module Yamlfmt
       findings = rules.flat_map { |rule| rule.call(document) }.freeze
       formatted_source = @corrector.call(source, findings)
       @validator.call(document, formatted_source) if formatted_source != source
-      warnings = block_scalar_warnings(document, rules).freeze
 
-      Result.new(document:, source:, formatted_source:, findings:, warnings:)
+      Result.new(document:, source:, formatted_source:, findings:, warnings: [].freeze)
     end
 
     private
 
     def default_rules
       Rule::Registry.rules.map(&:new)
-    end
-
-    def block_scalar_warnings(document, rules)
-      return [] unless document.block_scalar?
-      return [] unless rules.any? { |rule| rule.is_a?(Rule::LineBased) }
-
-      ["line-based rules were skipped because the file contains a block scalar"]
     end
   end
 end

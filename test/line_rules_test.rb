@@ -43,10 +43,102 @@ class LineRulesTest < Minitest::Test
     assert_equal "", format_source("  \n", only: "final-newline")
   end
 
-  def test_line_rules_are_skipped_for_an_entire_block_scalar_file
-    source = "outside: value  \nbody: |\n  text  \n"
+  def test_formats_outside_block_scalars_while_preserving_block_scalar_contents
+    source = <<~YAML
+      # 先頭コメント🎉  
+      outside: value  
 
-    assert_equal source, format_source(source)
+
+      literal: |  
+        line one  
+
+
+        # inside literal  
+        line two\t
+
+
+      folded: > # header comment  
+        folded one  
+
+        folded two  
+
+
+      after: "done"  
+    YAML
+    expected = <<~YAML
+      # 先頭コメント🎉
+      outside: value
+
+      literal: |
+        line one  
+
+
+        # inside literal  
+        line two\t
+
+      folded: > # header comment
+        folded one  
+
+        folded two  
+
+      after: done
+    YAML
+
+    assert_equal expected, format_source(source)
+  end
+
+  def test_preserves_trailing_blank_lines_for_keep_chomping_inside_and_at_eof
+    mid_file = "kept: |+\n  hello\n\n\n# comment  \n\n\nnext: 1\n"
+    assert_equal "kept: |+\n  hello\n\n\n# comment\n\nnext: 1\n", format_source(mid_file)
+
+    at_eof = "kept: |+\n  hello\n\n\n"
+    assert_equal at_eof, format_source(at_eof)
+
+    folded_eof = "kept: >+\n  hello\n\n\n"
+    assert_equal folded_eof, format_source(folded_eof)
+  end
+
+  def test_preserves_more_indented_space_only_lines_in_block_scalars
+    source = "a: |\n  hello\n    \n\n\nb: |1\n  world\n  \n\n\nc: 1\n\n"
+    expected = "a: |\n  hello\n    \n\nb: |1\n  world\n  \n\nc: 1\n"
+
+    assert_equal expected, format_source(source)
+
+    eof_source = "a: |\n  hello\n    \n\n"
+    assert_equal "a: |\n  hello\n    \n", format_source(eof_source)
+  end
+
+  def test_handles_empty_block_scalars_and_chomped_indented_blank_lines
+    assert_equal "a: |\n\nb: 1\n", format_source("a: |\n\n\nb: 1\n")
+    assert_equal "a: |+\n\n\nb: 1\n", format_source("a: |+\n\n\nb: 1\n")
+    assert_equal "a: |\n  hello\n\nb: 1\n", format_source("a: |\n  hello\n  \n  \nb: 1\n")
+    assert_equal "a: |\n  x\n  \t\n\nb: 1\n", format_source("a: |\n  x\n  \t\n  \n  \nb: 1\n")
+    assert_equal "a: |2\n  \t\n\nb: 1\n", format_source("a: |2\n  \t\n\n\nb: 1\n")
+  end
+
+  def test_handles_final_newline_at_eof_across_block_scalar_chomping_modes
+    assert_equal "a: |-\n  hello  \n", format_source("a: |-\n  hello  ")
+    assert_equal "a: >-\n  hello  \n", format_source("a: >-\n  hello  ")
+    assert_equal "a: |\n", format_source("a: |  ")
+    assert_equal "a: |+\n", format_source("a: |+")
+    assert_equal "a: |\n  hello\n", format_source("a: |\n  hello\n\n\n")
+    assert_equal "a: |-\n  hello\n", format_source("a: |-\n  hello\n\n\n")
+    assert_equal "a: |+\n  hello\n", format_source("a: |+\n  hello\n  ")
+
+    # Adding a final newline to non-empty unterminated clip/keep block scalars would alter the YAML value.
+    assert_equal "a: |\n  hello", format_source("a: |\n  hello")
+    assert_equal "a: |+\n  hello", format_source("a: |+\n  hello")
+    assert_equal "a: >\n  hello", format_source("a: >\n  hello")
+    assert_equal "a: |\n  hello\n   ", format_source("a: |\n  hello\n   ")
+  end
+
+  def test_handles_crlf_tagged_sequence_and_explicit_key_block_scalars
+    crlf = "a: |+  \r\n  hello  \r\n\r\n\r\nb: \"ok\"  \r\n\r\n"
+    assert_equal "a: |+\r\n  hello  \r\n\r\n\r\nb: ok\r\n", format_source(crlf)
+
+    complex = "items:\n  - !!str\n    # tag comment  \n    |-\n    item  \n\n\n? |\n  key  \n: |\n  val  \n\n"
+    expected = "items:\n  - !!str\n    # tag comment\n    |-\n    item  \n\n? |\n  key  \n: |\n  val  \n"
+    assert_equal expected, format_source(complex)
   end
 
   def test_preserves_escaped_trailing_spaces_in_double_quoted_scalars
