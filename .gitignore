@@ -1,8 +1,29 @@
+# Bundler / RubyGems
 /.bundle/
+/Gemfile.lock
+/pkg/
+/vendor/bundle/
+
+# Documentation / Coverage / Temp
 /.yardoc
 /_yardoc/
 /coverage/
 /doc/
-/pkg/
 /spec/reports/
 /tmp/
+
+# REPL / Debug
+/.byebug_history
+/.irb_history
+/.pry_history
+/.rdbg_history
+
+# Editors / IDEs / AI tools
+/.idea/
+/.junie/
+/.vscode/
+*.swp
+*~
+
+# OS
+.DS_Store
