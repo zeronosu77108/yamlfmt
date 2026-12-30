@@ -1,0 +1,11 @@
+# .yamlfmt.yml
+rules:
+  trailing-whitespace: true
+  final-newline: true
+  blank-lines:
+    max: 1
+  unnecessary-quotes: true
+
+exclude:
+  - vendor
+  - node_modules
